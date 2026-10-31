@@ -128,9 +128,23 @@
   }
 
   // ---------- Données ----------
-  let db = load();
+  let db = null; // chargé au démarrage (DOMContentLoaded), après l'enregistrement des modules
 
-  function emptyDb() { return { vehicules: [], chauffeurs: [], soustraitants: [], missions: [] }; }
+  // ---------- Profils (simulation des rôles) ----------
+  const ROLE_KEY = 'winfleet:role';
+  let role = loadRole();
+  function loadRole() {
+    try { const r = JSON.parse(localStorage.getItem(ROLE_KEY)); if (r && r.type) return r; } catch (e) { /* ignoré */ }
+    return { type: 'parc' };
+  }
+  function saveRole() { try { localStorage.setItem(ROLE_KEY, JSON.stringify(role)); } catch (e) { /* ignoré */ } }
+
+  // ---------- Modules additionnels ----------
+  const EXTRA = {};        // pages enregistrées par les modules (ex. sinistres)
+  const DASH_HOOKS = [];   // blocs ajoutés au tableau de bord
+  const DEMO_HOOKS = [];   // données de démonstration des modules
+
+  function emptyDb() { return { vehicules: [], chauffeurs: [], soustraitants: [], missions: [], sinistres: [] }; }
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -139,7 +153,7 @@
     return demoData();
   }
   function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) { /* ignoré */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); return true; } catch (e) { return false; }
   }
   const findById = (entity, id) => db[entity].find((x) => x.id === id);
   function refTitle(entity, id) {
@@ -185,27 +199,69 @@
   const PAGES = [['dashboard', 'Tableau de bord'], ['missions'], ['vehicules'], ['chauffeurs'], ['soustraitants']];
   let search = '';
 
+  function route() {
+    const [p, ...rest] = location.hash.replace('#', '').split('/');
+    return { p, param: rest.join('/') };
+  }
+  const isManager = () => role.type !== 'chauffeur';
+  function allowed(p) {
+    if (EXTRA[p]) return EXTRA[p].roles.includes(role.type);
+    return isManager() && (p === 'dashboard' || !!ENTITIES[p]);
+  }
   function currentPage() {
-    const p = location.hash.replace('#', '');
-    return p === 'dashboard' || ENTITIES[p] ? p : 'dashboard';
+    const { p } = route();
+    if (allowed(p)) return p;
+    return isManager() ? 'dashboard' : 'chauffeur';
+  }
+
+  function navItems() {
+    const items = [];
+    if (isManager()) {
+      const alertCount = collectAlerts().length;
+      for (const [key, label] of PAGES) {
+        items.push({ key, label: label || ENTITIES[key].label,
+          count: key === 'dashboard' ? (alertCount ? { n: alertCount, alert: true } : null) : { n: db[key].length } });
+        if (key === 'missions') pushExtras(items);
+      }
+    } else {
+      pushExtras(items);
+    }
+    return items;
+  }
+  function pushExtras(items) {
+    for (const [key, page] of Object.entries(EXTRA)) {
+      if (page.nav && page.roles.includes(role.type)) items.push({ key, label: page.label, count: page.count ? page.count() : null });
+    }
   }
 
   function renderNav() {
     const page = currentPage();
-    const alertCount = collectAlerts().length;
-    $('#nav').innerHTML = PAGES.map(([key, label]) => {
-      const name = label || ENTITIES[key].label;
-      const count = key === 'dashboard'
-        ? (alertCount ? `<span class="count alert" title="Alertes">${alertCount}</span>` : '')
-        : `<span class="count">${db[key].length}</span>`;
-      return `<a href="#${key}" class="${page === key ? 'active' : ''}">${esc(name)} ${count}</a>`;
+    const active = EXTRA[page] && EXTRA[page].parent ? EXTRA[page].parent() : page;
+    $('#nav').innerHTML = navItems().map((it) => {
+      const c = it.count;
+      const count = !c ? '' : c.alert
+        ? `<span class="count alert" title="À traiter">${c.n}</span>`
+        : `<span class="count">${c.n}</span>`;
+      return `<a href="#${it.key}" class="${active === it.key ? 'active' : ''}">${esc(it.label)} ${count}</a>`;
     }).join('');
+    renderRoleSelect();
+  }
+
+  function renderRoleSelect() {
+    const sel = $('#role-select');
+    const value = role.type === 'chauffeur' ? 'chauffeur:' + role.chauffeurId : role.type;
+    sel.innerHTML = `<option value="parc">Chef de parc</option><option value="equipe">Chef d’équipe</option>
+      <optgroup label="Chauffeur">${db.chauffeurs.map((c) => `<option value="chauffeur:${esc(c.id)}">${esc(ENTITIES.chauffeurs.title(c))}</option>`).join('')}</optgroup>`;
+    sel.value = value;
+    if (sel.value !== value) { role = { type: 'parc' }; saveRole(); sel.value = 'parc'; }
   }
 
   function render() {
     renderNav();
     const page = currentPage();
-    if (page === 'dashboard') renderDashboard(); else renderList(page);
+    if (EXTRA[page]) EXTRA[page].render(route().param);
+    else if (page === 'dashboard') renderDashboard();
+    else renderList(page);
   }
 
   // ---------- Tableau de bord ----------
@@ -247,7 +303,8 @@
           <h2 style="margin-top:20px">À affecter (${unassigned.length})</h2>
           ${missionList(unassigned, 'Toutes les missions sont affectées.')}
         </section>
-      </div>`;
+      </div>
+      ${DASH_HOOKS.map((f) => f()).join('')}`;
   }
   function stat(href, label, value, sub) {
     return `<a class="card stat" href="${href}"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></a>`;
@@ -447,6 +504,14 @@
 
   window.addEventListener('hashchange', () => { search = ''; render(); $('#main').focus(); });
 
+  $('#role-select').addEventListener('change', (e) => {
+    const [type, chauffeurId] = e.target.value.split(':');
+    role = type === 'chauffeur' ? { type, chauffeurId } : { type };
+    saveRole();
+    location.hash = type === 'chauffeur' ? 'chauffeur' : 'dashboard';
+    render();
+  });
+
   $('#btn-export').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -508,9 +573,26 @@
       { id: 'm5', ref: 'M-005', client: 'Carrefour Supply', date: d(-3), statut: 'Facturée', enlevement: 'Marseille (13)', livraison: 'Toulouse (31)', mode: 'Sous-traitance', soustraitant: 's2', prixVente: 1150, prixAchat: 930 },
       { id: 'm6', ref: 'M-006', client: 'Agri Rhône', date: d(2), statut: 'Planifiée', enlevement: 'Valence (26)', livraison: 'Paris (75)', mode: 'Sous-traitance', soustraitant: '', prixVente: 1450 },
     ];
-    return { vehicules: v, chauffeurs: c, soustraitants: s, missions: m };
+    const data = { vehicules: v, chauffeurs: c, soustraitants: s, missions: m, sinistres: [] };
+    DEMO_HOOKS.forEach((f) => f(data));
+    return data;
   }
 
-  save();
-  render();
+  // ---------- API pour les modules ----------
+  window.WF = {
+    get db() { return db; },
+    get role() { return role; },
+    save, render, route, ENTITIES, STATUS_CLASS,
+    $, esc, uid, fmtDate, fmtEur, todayISO, daysUntil, findById, refTitle,
+    registerPage(key, def) { EXTRA[key] = Object.assign({ roles: ['parc', 'equipe'], nav: false }, def); },
+    onDashboard(fn) { DASH_HOOKS.push(fn); },
+    onDemo(fn) { DEMO_HOOKS.push(fn); },
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    db = load();
+    if (!Array.isArray(db.sinistres)) db.sinistres = [];
+    save();
+    render();
+  });
 })();
