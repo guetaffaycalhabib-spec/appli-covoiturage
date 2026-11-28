@@ -111,7 +111,7 @@ compte('karim.benali@demo.winfleet', 'salarie', karim);
 // ------------------------------------------------------------ Planning (lot 2)
 db.prepare('INSERT INTO salaries_sites VALUES (?, ?)').run(dispatcher, venissieux);
 db.prepare('INSERT INTO salaries_sites VALUES (?, ?)').run(lucas, lyon);
-const colisExpress = inserer(db, 'donneurs_ordre', { nom: 'Colis Express', taux_max_sous_traitance: 15 });
+const colisExpress = inserer(db, 'donneurs_ordre', { nom: 'Colis Express', taux_max_sous_traitance: 20 });
 const fretRapide = inserer(db, 'donneurs_ordre', { nom: 'Fret Rapide', taux_max_sous_traitance: 10 });
 const eLyon = inserer(db, 'entrepots', { donneur_ordre_id: colisExpress, site_id: lyon });
 const eVen = inserer(db, 'entrepots', { donneur_ordre_id: fretRapide, site_id: venissieux });
@@ -164,7 +164,43 @@ for (const site of [lyon, venissieux]) {
 }
 inserer(db, 'semaines', { site_id: lyon, debut: S1, statut: 'brouillon' });
 
+// ------------------------------------------------------------ Sous-traitance
+const st = (raison_sociale, email, o = {}) => inserer(db, 'sous_traitants', { raison_sociale, email, siret: '000 000 000 00000', ...o });
+const alpha = st('Alpha Transports', 'alpha@demo.winfleet', { prefere: 1, telephone: '06 00 00 00 01' });
+const beta = st('Beta Livraison', 'beta@demo.winfleet');
+const delta = st('Delta Fret', 'delta@demo.winfleet');
+for (const id of [alpha, beta, delta]) {
+  db.prepare('INSERT INTO st_habilitations VALUES (?, ?, ?)').run(id, colisExpress, lyon);
+  for (const type of ['kbis', 'licence', 'urssaf', 'assurance']) {
+    const expire = id === delta && type === 'urssaf';
+    inserer(db, 'st_documents', { sous_traitant_id: id, type, numero: `${type.toUpperCase()}-${id}`, date_debut: d(-150), date_fin: expire ? d(-3) : d(180),
+      fichier_id: scan(), verifie_le: new Date().toISOString(), verifie_par: 2 });
+  }
+}
+db.prepare('INSERT INTO st_habilitations VALUES (?, ?, ?)').run(beta, fretRapide, venissieux);
+const chST = (sous_traitant_id, prenom, nom, verifie = true) => {
+  const id = inserer(db, 'st_chauffeurs', { sous_traitant_id, prenom, nom, telephone: '06 11 22 33 44', categories_permis: 'B', immatriculation: `AL-${100 + sous_traitant_id}-PH` });
+  inserer(db, 'st_documents', { sous_traitant_id, chauffeur_id: id, type: 'permis', numero: `P-${id}`, date_debut: d(-900), date_fin: d(2000), fichier_id: scan(),
+    verifie_le: verifie ? new Date().toISOString() : null, verifie_par: verifie ? 2 : null });
+  return id;
+};
+const marc = chST(alpha, 'Marc', 'Lefèvre');
+chST(alpha, 'Inès', 'Girard');
+chST(alpha, 'Hugo', 'Bernard', false); // permis déposé, pas encore vérifié
+chST(beta, 'Léa', 'Morel');
+// Semaine prochaine : 2 tournées confiées à Alpha (1 pourvue) et une offre ouverte le mercredi pour combler l'écart
+inserer(db, 'st_tournees', { sous_traitant_id: alpha, donneur_ordre_id: colisExpress, site_id: lyon, cycle_id: c1, date: addDays(S1, 5), heure_debut: '06:00', tournee: 'ST-51', prix: 175, origine: 'repartition', chauffeur_id: marc, cree_par: 5 });
+inserer(db, 'st_tournees', { sous_traitant_id: alpha, donneur_ordre_id: colisExpress, site_id: lyon, cycle_id: c2, date: addDays(S1, 3), heure_debut: '13:00', tournee: 'ST-31', prix: 175, origine: 'repartition', cree_par: 5 });
+const offre = inserer(db, 'offres', { donneur_ordre_id: colisExpress, site_id: lyon, cycle_id: c1, date: addDays(S1, 3), tournee: 'CE-1X', lieu: 'Lyon Est',
+  heure_prise_en_charge: '06:00', colis: 130, prix_propose: 180, expire_le: new Date(Date.now() + 6 * 3600e3).toISOString(), motif_priorite: 'Aucun chauffeur disponible', cree_par: 5 });
+for (const [id, vague] of [[alpha, 1], [beta, 1]]) {
+  db.prepare("INSERT INTO offres_destinataires (offre_id, sous_traitant_id, jeton, vague, envoye_le) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)")
+    .run(offre, id, `demo-${id}-${offre}`, vague);
+}
+inserer(db, 'utilisateurs', { email: 'alpha@demo.winfleet', mot_de_passe: hacherMotDePasse(MDP), profil_code: 'sous_traitant', sous_traitant_id: alpha });
+
 await recalculerStatuts(db, null, J);
 console.log(`Base de démonstration créée (${fichierDb}).`);
-console.log(`Comptes : admin@, drh@, nadia.fontaine@ (manager), julien.roux@ (chef d'équipe), sonia.petit@ (dispatcher), paul.martin@ (salarié) — domaine demo.winfleet`);
+console.log(`Comptes : admin@, drh@, nadia.fontaine@ (manager), julien.roux@ (chef d'équipe), sonia.petit@ (dispatcher), paul.martin@ (salarié), alpha@ (sous-traitant) — domaine demo.winfleet`);
+console.log('Offre de démonstration (sans connexion) : /offre/demo-1-1 (Alpha) ou /offre/demo-2-1 (Beta)');
 console.log(`Mot de passe : ${MDP}. La DRH et l'administrateur configurent la double authentification à la première connexion.`);

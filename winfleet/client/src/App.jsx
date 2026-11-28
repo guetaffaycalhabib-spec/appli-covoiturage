@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { get, post, session } from './api.js';
 import { Chargement } from './components/ui.jsx';
 import { Ctx, peut } from './contexte.js';
@@ -7,11 +7,21 @@ import Admin from './pages/Admin.jsx';
 import Connexion from './pages/Connexion.jsx';
 import Echeances from './pages/Echeances.jsx';
 import Planning, { MonPlanning } from './pages/Planning.jsx';
+import EspaceST, { OffrePublique } from './pages/EspaceST.jsx';
+import SousTraitants from './pages/SousTraitants.jsx';
 import FicheSalarie from './pages/FicheSalarie.jsx';
 import Salaries from './pages/Salaries.jsx';
 import TableauDeBord from './pages/TableauDeBord.jsx';
 
 export default function App() {
+  // Lien sécurisé d'une offre de tournée : accessible sans connexion
+  if (useLocation().pathname.startsWith('/offre/')) {
+    return <Routes><Route path="/offre/:jeton" element={<OffrePublique />} /></Routes>;
+  }
+  return <AppConnectee />;
+}
+
+function AppConnectee() {
   const [user, setUser] = useState(undefined);
   const [refs, setRefs] = useState(null);
 
@@ -20,7 +30,7 @@ export default function App() {
     try {
       const u = await get('/api/auth/moi');
       if (u.mfa_obligatoire && !u.mfa_ok) return setUser(null);
-      setRefs(await get('/api/rh/referentiels'));
+      if (u.profil_code !== 'sous_traitant') setRefs(await get('/api/rh/referentiels'));
       setUser(u);
     } catch {
       session.token = null;
@@ -43,6 +53,7 @@ export default function App() {
 
   if (user === undefined) return <div className="centre"><Chargement /></div>;
   if (!user) return <Connexion onConnecte={charger} />;
+  if (user.profil_code === 'sous_traitant') return <EspaceST user={user} onDeconnexion={deconnexion} />;
 
   const voitSalaries = peut(user, 'voir_salaries') || peut(user, 'dossiers');
   const admin = peut(user, 'parametrer', 'ecriture');
@@ -59,6 +70,7 @@ export default function App() {
           {voitSalaries && <NavLink to="/salaries">Salariés</NavLink>}
           {voitSalaries && <NavLink to="/echeances">Échéances</NavLink>}
           {planning && <NavLink to="/planning">Planning</NavLink>}
+          {peut(user, 'sous_traitance') && <NavLink to="/sous-traitants">Sous-traitants</NavLink>}
           {user.salarie_id && <NavLink to="/mon-planning">Mon planning</NavLink>}
           {user.salarie_id && <NavLink to={`/salaries/${user.salarie_id}`}>Mon dossier</NavLink>}
           {(admin || drh) && <div className="menu-section">Administration</div>}
@@ -79,6 +91,7 @@ export default function App() {
             <Route path="/" element={voitSalaries ? <TableauDeBord /> : <Navigate to="/mon-planning" />} />
             <Route path="/planning" element={<Planning />} />
             <Route path="/mon-planning" element={<MonPlanning />} />
+            <Route path="/sous-traitants" element={<SousTraitants />} />
             <Route path="/salaries" element={<Salaries />} />
             <Route path="/salaries/:id" element={<FicheSalarie />} />
             <Route path="/echeances" element={<Echeances />} />

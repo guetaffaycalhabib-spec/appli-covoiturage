@@ -154,6 +154,21 @@ export default function Planning() {
                 })}
               </tr>
             ))}
+            {v.sous_traitance?.plafonds.filter((p) => p.prevues > 0).map((p) => (
+              <tr key={`st-${p.donneur_ordre_id}`} className="ligne-part">
+                <td className="col-nom">
+                  <strong>Part sous-traitance</strong> <span className="muted">{p.nom}</span>
+                  <div className={`badge badge-${p.couleur === 'vert' ? 'ok' : p.couleur === 'orange' ? 'orange' : 'rouge'}`}>
+                    Semaine : {String(p.pct).replace('.', ',')} % / {p.taux} %
+                  </div>
+                  <div className="muted">{Math.max(0, p.restantes)} tournée(s) encore confiable(s){p.offres_ouvertes ? ` · ${p.offres_ouvertes} offre(s) en cours` : ''}</div>
+                </td>
+                {v.jours.map((d) => {
+                  const j = p.par_jour[d];
+                  return <td key={d} className="muted part-jour">{j.prevues ? `${j.confiees} / ${j.prevues} · ${String(j.pct).replace('.', ',')} %` : ''}</td>;
+                })}
+              </tr>
+            ))}
             {blocs.map(([bloc, titre]) => {
               const lignes = v.lignes.filter((l) => l.bloc === bloc);
               if (!lignes.length) return null;
@@ -213,19 +228,67 @@ export default function Planning() {
                 }),
               ];
             })}
+            {v.sous_traitance?.lignes.map((l) => [
+              <tr key={`st-${l.sous_traitant_id}`} className="bloc bloc-st">
+                <td>
+                  Sous-traitant · {l.nom}
+                  <div className="muted">Confié / pourvu{v.sous_traitance.verrouillee ? ' · verrouillé' : ''}</div>
+                </td>
+                {v.jours.map((d) => {
+                  const j = l.jours[d];
+                  return (
+                    <td key={d}>
+                      {j.confiees > 0 && (
+                        <button type="button" className={`prevision prevision-${j.couleur}`} disabled={!v.droits.preparer}
+                          onClick={() => setModal({ type: 'confier', date: d, sousTraitantId: l.sous_traitant_id })}>
+                          <strong>{j.confiees} / {j.pourvues}</strong>
+                          {j.a_confirmer > 0 && <small>{j.a_confirmer} à confirmer</small>}
+                        </button>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>,
+              ...l.chauffeurs.map((c) => (
+                <tr key={`stc-${c.chauffeur_id}`} className="ligne-st">
+                  <td className="col-nom">
+                    {c.nom}
+                    {!c.controle.ok && <div className="mini-alerte mini-bloquant">{c.controle.motif}</div>}
+                  </td>
+                  {v.jours.map((d) => (
+                    <td key={d}>
+                      {c.tournees.filter((t) => t.date === d).map((t) => (
+                        <div key={t.id} className={`creneau creneau-st ${c.controle.ok ? '' : 'creneau-rouge'}`} title="Ligne du sous-traitant : lecture seule">
+                          <span>{t.heure_debut ? court(t.heure_debut) : 'Tournée'}{t.tournee ? ` · ${t.tournee}` : ''}</span>
+                          <small>{pref.donneurs_ordre.find((x) => x.id === t.donneur_ordre_id)?.nom}</small>
+                        </div>
+                      ))}
+                    </td>
+                  ))}
+                </tr>
+              )),
+            ])}
             {!v.lignes.length && <tr><td colSpan={8} className="muted">Aucun salarié rattaché ou autorisé sur ce site.</td></tr>}
           </tbody>
         </table>
       </div>
 
-      <Synthese v={v} />
+      <Synthese v={v} onOffre={(o) => setModal({ type: 'offre', offre: o })} />
 
       {modal?.type === 'creneau' && (
         <ModalCreneau v={v} pref={pref} siteId={Number(siteId)} {...modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); recharger(); }} />
       )}
       {modal?.type === 'prevision' && (
-        <ModalPrevision v={v} siteId={Number(siteId)} cycleId={cycle} {...modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); recharger(); }} />
+        <ModalPrevision v={v} siteId={Number(siteId)} cycleId={cycle} {...modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); recharger(); }}
+          onSousTraiter={(type) => setModal({ type, date: modal.date, donneur: modal.donneur, manque: -modal.jour.ecart })} />
       )}
+      {modal?.type === 'proposer' && (
+        <ModalProposer v={v} pref={pref} siteId={Number(siteId)} {...modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); recharger(); }} />
+      )}
+      {modal?.type === 'confier' && (
+        <ModalConfier v={v} pref={pref} siteId={Number(siteId)} {...modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); recharger(); }} />
+      )}
+      {modal?.type === 'offre' && <ModalOffre offre={modal.offre} onClose={() => setModal(null)} onSaved={() => { setModal(null); recharger(); }} />}
       {modal?.type === 'renvoi' && (
         <ModalRenvoi semaineId={s.id} onClose={() => setModal(null)} onSaved={() => { setModal(null); recharger(); }} />
       )}
@@ -245,8 +308,12 @@ export default function Planning() {
   );
 }
 
-function Synthese({ v }) {
-  const pb = v.lignes.flatMap((l) => l.anomalies.filter((a) => a.niveau !== 'information').map((a) => ({ ...a, nom: `${l.salarie.prenom} ${l.salarie.nom}` })));
+function Synthese({ v, onOffre }) {
+  const pb = [
+    ...(v.resume.plafonds_depasses || []).map((message) => ({ niveau: 'bloquant', date: v.debut, message, nom: 'Sous-traitance' })),
+    ...v.lignes.flatMap((l) => l.anomalies.filter((a) => a.niveau !== 'information').map((a) => ({ ...a, nom: `${l.salarie.prenom} ${l.salarie.nom}` }))),
+  ];
+  const offres = v.sous_traitance?.offres || [];
   return (
     <div className="synthese">
       <section className="panneau">
@@ -267,6 +334,21 @@ function Synthese({ v }) {
           </ul>
         )}
       </section>
+      {offres.length > 0 && (
+        <section className="panneau">
+          <h2>Offres aux sous-traitants</h2>
+          <ul className="liste-anomalies">
+            {offres.map((o) => (
+              <li key={o.id}>
+                <button type="button" className="btn-lien" onClick={() => onOffre(o)}>{D(o.date)} · {o.donneur}{o.tournee ? ` · ${o.tournee}` : ''}</button>{' '}
+                <span className={`badge badge-${{ ouverte: 'orange', attribuee: 'ok', expiree: 'rouge', annulee: 'neutre' }[o.statut]}`}>
+                  {{ ouverte: 'En attente', attribuee: `Attribuée à ${o.gagnant}`, expiree: 'Sans preneur', annulee: 'Annulée' }[o.statut]}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {v.historique.length > 0 && (
         <section className="panneau">
           <h2>Historique de validation</h2>
@@ -377,7 +459,7 @@ function ModalCreneau({ v, pref, siteId, ligne, date, creneau, onClose, onSaved 
   );
 }
 
-function ModalPrevision({ siteId, cycleId, donneur, date, jour, onClose, onSaved }) {
+function ModalPrevision({ v, siteId, cycleId, donneur, date, jour, onClose, onSaved, onSousTraiter }) {
   // Les prévisions se saisissent cycle par cycle (§ 6.1) ; sans cycle défini, une seule valeur pour la journée
   const lignes = donneur.cycles.length
     ? donneur.cycles.filter((c) => !cycleId || c.id === Number(cycleId)).map((c) => ({ cycle_id: c.id, nom: `${c.nom} (${court(c.heure_debut)}-${court(c.heure_fin)})` }))
@@ -415,7 +497,14 @@ function ModalPrevision({ siteId, cycleId, donneur, date, jour, onClose, onSaved
         <p className={`prevision prevision-${jour.couleur} prevision-large`}>
           {jour.prevues} prévues · {jour.affectees} affectées · écart {jour.ecart > 0 ? `+${jour.ecart}` : jour.ecart}
           {jour.revisee && <span> · prévision initiale {jour.initiales}</span>}
+          {jour.sous_traitees > 0 && <span> · dont {jour.sous_traitees} sous-traitée(s)</span>}
         </p>
+      )}
+      {jour.ecart < 0 && v.droits.preparer && (
+        <div className="actions actions-gauche">
+          <button type="button" className="btn-secondaire" onClick={() => onSousTraiter('proposer')}>Proposer aux sous-traitants</button>
+          <button type="button" className="btn-secondaire" onClick={() => onSousTraiter('confier')}>Confier à un sous-traitant</button>
+        </div>
       )}
       <form className="formulaire" onSubmit={enregistrer}>
         <table>
@@ -449,6 +538,174 @@ function ModalPrevision({ siteId, cycleId, donneur, date, jour, onClose, onSaved
             <thead><tr><th>Le</th><th>Par</th><th>Avant</th><th>Après</th><th>Source</th></tr></thead>
             <tbody>{versions.map((x) => <tr key={x.id}><td>{x.le}</td><td>{x.email}</td><td>{x.ancienne ?? '—'}</td><td>{x.nouvelle}</td><td>{x.source || '—'}</td></tr>)}</tbody>
           </table>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function ChampMotif({ alerte, motif, setMotif, libelle = 'Motif (visible par le manager)' }) {
+  if (!alerte) return null;
+  return (
+    <div className="alerte alerte-orange">
+      {alerte}
+      <label className="champ"><span>{libelle} <b className="requis">*</b></span>
+        <textarea rows={2} required value={motif} onChange={(e) => setMotif(e.target.value)} autoFocus />
+      </label>
+    </div>
+  );
+}
+
+function ModalProposer({ v, pref, siteId, date, donneur, manque, onClose, onSaved }) {
+  const p = v.sous_traitance.plafonds.find((x) => x.donneur_ordre_id === donneur.donneur_ordre_id);
+  const cycles = pref.cycles.filter((c) => c.site_id === siteId && c.donneur_ordre_id === donneur.donneur_ordre_id);
+  const max = Math.max(0, p?.restantes ?? 0);
+  const [f, setF] = useState({ nombre: Math.min(manque || 1, max) || 1, prix: '', heure_prise_en_charge: cycles[0]?.heure_debut || '06:00', cycle_id: cycles[0]?.id || '', delai_min: 120 });
+  const [alerte, setAlerte] = useState(null);
+  const [motif, setMotif] = useState('');
+  const [erreur, setErreur] = useState(null);
+  const s = (k, x) => setF((o) => ({ ...o, [k]: x }));
+  async function envoyer(e) {
+    e.preventDefault();
+    setErreur(null);
+    try {
+      await post('/api/sous-traitance/proposer', {
+        donneur_ordre_id: donneur.donneur_ordre_id, site_id: siteId, date, cycle_id: f.cycle_id ? Number(f.cycle_id) : 0, tournee: f.tournee || null,
+        heure_prise_en_charge: f.heure_prise_en_charge, colis: f.colis ? Number(f.colis) : null, prix: Number(f.prix), delai_min: Number(f.delai_min),
+        nombre: Number(f.nombre), motif_priorite: motif || undefined,
+      });
+      onSaved();
+    } catch (err) {
+      if (err.code === 'MOTIF_REQUIS') setAlerte(err.message);
+      else setErreur(err);
+    }
+  }
+  return (
+    <Modal titre={`Proposer aux sous-traitants — ${donneur.nom}, ${D(date)}`} onClose={onClose}>
+      <p className="muted">L'offre part à tous les sous-traitants éligibles (documents à jour, habilités) ; le premier qui accepte obtient la tournée.
+        {p && ` Plafond ${p.taux} % : ${max} tournée(s) encore confiable(s) cette semaine.`}</p>
+      {max === 0 ? <p className="alerte alerte-erreur">Plafond de sous-traitance atteint : les tournées restantes doivent être couvertes en interne.</p> : (
+        <form className="formulaire" onSubmit={envoyer}>
+          <div className="grille-champs">
+            <label className="champ"><span>Nombre de tournées</span><input type="number" min="1" max={max} required value={f.nombre} onChange={(e) => s('nombre', e.target.value)} /></label>
+            {cycles.length > 0 && (
+              <label className="champ"><span>Cycle</span>
+                <select value={f.cycle_id} onChange={(e) => { const c = cycles.find((x) => x.id === Number(e.target.value)); setF((o) => ({ ...o, cycle_id: e.target.value, heure_prise_en_charge: c?.heure_debut || o.heure_prise_en_charge })); }}>
+                  <option value="">—</option>
+                  {cycles.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="champ"><span>Tournée</span><input value={f.tournee || ''} onChange={(e) => s('tournee', e.target.value)} /></label>
+            <label className="champ"><span>Heure de prise en charge</span><input type="time" required value={f.heure_prise_en_charge} onChange={(e) => s('heure_prise_en_charge', e.target.value)} /></label>
+            <label className="champ"><span>Colis prévus</span><input type="number" min="0" value={f.colis || ''} onChange={(e) => s('colis', e.target.value)} /></label>
+            <label className="champ"><span>Prix proposé (€ HT) <b className="requis">*</b></span><input type="number" min="0" step="any" required value={f.prix} onChange={(e) => s('prix', e.target.value)} /></label>
+            <label className="champ"><span>Délai de réponse (min)</span><input type="number" min="5" value={f.delai_min} onChange={(e) => s('delai_min', e.target.value)} /></label>
+          </div>
+          <ChampMotif alerte={alerte} motif={motif} setMotif={setMotif} libelle="Motif pour ne pas confier ce travail à un salarié" />
+          <Erreur erreur={erreur} />
+          <div className="actions"><button type="button" className="btn-secondaire" onClick={onClose}>Annuler</button><button type="submit">Envoyer l'offre</button></div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function ModalConfier({ v, pref, siteId, date, donneur, sousTraitantId, onClose, onSaved }) {
+  const { data: sts } = useApi('/api/sous-traitance/sous-traitants');
+  const donneurs = pref.donneurs_ordre.filter((d) => pref.entrepots.some((e) => e.site_id === siteId && e.donneur_ordre_id === d.id));
+  const [f, setF] = useState({ sous_traitant_id: sousTraitantId || '', donneur_ordre_id: donneur?.donneur_ordre_id || donneurs[0]?.id || '', cycle_id: '' });
+  const [nombre, setNombre] = useState('');
+  const [alerte, setAlerte] = useState(null);
+  const [motif, setMotif] = useState('');
+  const [erreur, setErreur] = useState(null);
+  const cycles = pref.cycles.filter((c) => c.site_id === siteId && c.donneur_ordre_id === Number(f.donneur_ordre_id));
+  const ligne = v.sous_traitance.lignes.find((l) => l.sous_traitant_id === Number(f.sous_traitant_id));
+  const actuelles = ligne ? ligne.tournees.filter((t) => t.date === date && t.donneur_ordre_id === Number(f.donneur_ordre_id) && t.cycle_id === Number(f.cycle_id || 0)).length : 0;
+  const habilites = (sts || []).filter((x) => x.statut === 'actif' && x.habilitations.some((h) => h.site_id === siteId && h.donneur_ordre_id === Number(f.donneur_ordre_id)));
+  const p = v.sous_traitance.plafonds.find((x) => x.donneur_ordre_id === Number(f.donneur_ordre_id));
+  async function enregistrer(e) {
+    e.preventDefault();
+    setErreur(null);
+    try {
+      await put('/api/sous-traitance/repartition', {
+        sous_traitant_id: Number(f.sous_traitant_id), donneur_ordre_id: Number(f.donneur_ordre_id), site_id: siteId, cycle_id: f.cycle_id ? Number(f.cycle_id) : 0,
+        date, nombre: Number(nombre === '' ? actuelles : nombre), motif_priorite: motif || undefined, motif_prevenance: motif || undefined,
+      });
+      onSaved();
+    } catch (err) {
+      if (err.code === 'MOTIF_REQUIS') setAlerte(err.message);
+      else setErreur(err);
+    }
+  }
+  return (
+    <Modal titre={`Tournées confiées — ${D(date)}`} onClose={onClose}>
+      {!sts ? <Chargement /> : (
+        <form className="formulaire" onSubmit={enregistrer}>
+          <div className="grille-champs">
+            <label className="champ"><span>Donneur d'ordre</span>
+              <select value={f.donneur_ordre_id} onChange={(e) => setF({ ...f, donneur_ordre_id: e.target.value, cycle_id: '' })}>
+                {donneurs.map((d) => <option key={d.id} value={d.id}>{d.nom}</option>)}
+              </select>
+            </label>
+            {cycles.length > 0 && (
+              <label className="champ"><span>Cycle</span>
+                <select value={f.cycle_id} onChange={(e) => setF({ ...f, cycle_id: e.target.value })}>
+                  <option value="">Sans cycle</option>
+                  {cycles.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="champ champ-large"><span>Sous-traitant</span>
+              <select required value={f.sous_traitant_id} onChange={(e) => setF({ ...f, sous_traitant_id: e.target.value })}>
+                <option value="">—</option>
+                {habilites.map((x) => <option key={x.id} value={x.id} disabled={x.documents_manquants.length > 0}>
+                  {x.raison_sociale}{x.prefere ? ' ★' : ''}{x.documents_manquants.length ? ` — ${x.documents_manquants.join(', ')}` : ''}
+                </option>)}
+              </select>
+            </label>
+            <label className="champ"><span>Nombre de tournées confiées ce jour</span>
+              <input type="number" min="0" required value={nombre === '' ? actuelles : nombre} onChange={(e) => setNombre(e.target.value)} />
+              <small className="muted">Actuellement {actuelles}{p ? ` · ${Math.max(0, p.restantes)} encore confiable(s) cette semaine (plafond ${p.taux} %)` : ''}</small>
+            </label>
+          </div>
+          <p className="muted">Une hausse est envoyée au sous-traitant, qui doit l'accepter ; en cas de refus, les tournées sont proposées aux autres sous-traitants.</p>
+          <ChampMotif alerte={alerte} motif={motif} setMotif={setMotif} />
+          <Erreur erreur={erreur} />
+          <div className="actions"><button type="button" className="btn-secondaire" onClick={onClose}>Annuler</button><button type="submit">Enregistrer</button></div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function ModalOffre({ offre, onClose, onSaved }) {
+  const { data: o } = useApi(`/api/sous-traitance/offres/${offre.id}`);
+  const [prix, setPrix] = useState(offre.prix_propose);
+  const [erreur, setErreur] = useState(null);
+  const agir = async (fn) => { setErreur(null); try { await fn(); onSaved(); } catch (e) { setErreur(e); } };
+  return (
+    <Modal titre={`Offre — ${offre.donneur}, ${D(offre.date)}`} onClose={onClose}>
+      {!o ? <Chargement /> : (
+        <>
+          <p>{o.tournee || 'Tournée'} · prise en charge {o.lieu} à {o.heure_prise_en_charge}{o.colis ? ` · ${o.colis} colis` : ''} · {o.prix_propose} € HT
+            {o.prix_final != null && ` · prix final ${o.prix_final} €`}</p>
+          <p className="muted">Réponse attendue avant le {new Date(o.expire_le).toLocaleString('fr-FR')}{o.motif_priorite ? ` · motif : ${o.motif_priorite}` : ''}</p>
+          <table>
+            <thead><tr><th>Sous-traitant</th><th>Vague</th><th>Envoyée</th><th>Réponse</th></tr></thead>
+            <tbody>{o.destinataires.map((d) => (
+              <tr key={d.sous_traitant_id}><td>{d.raison_sociale}</td><td>{d.vague}</td><td>{d.envoye_le || 'en attente'}</td>
+                <td>{d.reponse === 'accepte' ? `Accepté le ${d.repondu_le}` : d.reponse === 'refuse' ? 'Refusé' : '—'}</td></tr>
+            ))}</tbody>
+          </table>
+          <Erreur erreur={erreur} />
+          {o.statut !== 'attribuee' && (
+            <div className="actions">
+              {o.statut === 'ouverte' && <button type="button" className="btn-secondaire" onClick={() => agir(() => post(`/api/sous-traitance/offres/${o.id}/annuler`))}>Annuler l'offre</button>}
+              <input type="number" className="petit" value={prix} onChange={(e) => setPrix(e.target.value)} aria-label="Nouveau prix" />
+              <button type="button" onClick={() => agir(() => post(`/api/sous-traitance/offres/${o.id}/relancer`, { prix: Number(prix) }))}>Relancer à ce prix</button>
+            </div>
+          )}
         </>
       )}
     </Modal>

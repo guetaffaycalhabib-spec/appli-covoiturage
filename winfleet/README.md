@@ -13,7 +13,7 @@ Prérequis : Node.js ≥ 22.13 (SQLite est intégré à Node, aucune base à ins
 cd winfleet
 npm install
 npm run seed      # base de démonstration (dates calculées par rapport à aujourd'hui)
-npm test          # 44 tests, dont les scénarios de recette des lots 1 et 2
+npm test          # 53 tests, dont les scénarios de recette des lots 1 et 2 (sous-traitance comprise)
 npm run dev       # API sur :3001 + interface sur http://localhost:5173
 ```
 
@@ -33,6 +33,11 @@ la semaine en cours publiée et la semaine prochaine en brouillon. Ce brouillon 
 Paul n'a qu'un jour de repos et le permis de Lucas expire, ce qui bloque la publication. Une prévision a aussi été revue
 à la hausse le mercredi. Karim travaille le matin à Lyon Est et l'après-midi à Vénissieux.
 Connectez-vous en `sonia.petit@` (dispatcher) pour préparer, puis en `nadia.fontaine@` (manager) pour valider et publier.
+
+Sous-traitance de démonstration : Alpha Transports (préféré, compte `alpha@demo.winfleet`), Beta Livraison, et Delta Fret
+dont l'attestation URSSAF est expirée (il ne reçoit plus d'offres). La semaine prochaine, deux tournées sont confiées à
+Alpha (une pourvue, une sans chauffeur) et une offre est ouverte le mercredi. Elle peut être acceptée sans connexion
+sur `/offre/demo-1-1` (Alpha) ou `/offre/demo-2-1` (Beta).
 
 Production : `npm run build` puis `npm start` (le serveur sert l'interface compilée).
 
@@ -68,6 +73,10 @@ winfleet/
 │   │   ├── service.js         ★ enregistrement contrôlé des créneaux, vue de la semaine, prévisions
 │   │   ├── routes.js          API /api/planning (semaine, créneaux, circuit de validation, prévisions, mon planning)
 │   │   └── schema.js          tables du planning
+│   ├── modules/sous_traitance/
+│   │   ├── service.js         ★ éligibilité, plafond, offres « premier qui accepte », répartition, verrouillage
+│   │   ├── routes.js          API /api/sous-traitance (transporteur), /api/st (espace sous-traitant), /api/offres (lien sécurisé)
+│   │   └── schema.js
 │   ├── jobs.js                tâches planifiées : recalcul la nuit, alertes le matin
 │   └── seed.js
 ├── server/test/               tests unitaires des règles + recette du lot 1 via l'API
@@ -101,18 +110,31 @@ trajet, amplitude, durée, repos quotidien, 48 h, plafonds) **refuse l'enregistr
 (2 jours, 35 h) ne dépendent pas d'un seul créneau : elles **colorent la case en rouge et bloquent la publication**,
 comme dans le scénario de recette « un seul jour de repos → case rouge ».
 
-### Reste à faire pour terminer le lot 2
+## Sous-traitance (§ 6.2, et cœur du § 6.6)
 
-- **Sous-traitance (§ 6.2 et 6.6)** : offres « premier qui accepte », lignes « Confié / pourvu » des sous-traitants,
-  plafond de sous-traitance par donneur d'ordre et blocage de la publication en cas de dépassement. Le taux est déjà
-  saisi sur chaque donneur d'ordre. L'espace sous-traitant lui-même forme le lot 7.
-- **§ 6.7** : demandes d'affectation à un autre site (créneau en pointillé tant que l'autre planificateur ne l'a pas
-  accepté), propositions de créneaux dans « Heures à compléter », priorité aux salariés avant un intérimaire ou un
-  sous-traitant, e-mail dix jours avant la fin du mois.
-- Bouton « Combler l'écart » : il dépend de la génération automatique, prévue au lot 6.
-- Alerte au manager à l'approche du délai de publication, et indicateur de fiabilité des prévisions (il a besoin des
-  tournées réalisées, donc du pointage du lot 3).
-- Application mobile native (Android et iPhone) : l'écran web « Mon planning » et la file des notifications sont prêts.
+| Exigence | Réalisé |
+|---|---|
+| Fiche sous-traitant | Statut, préféré, habilitations par donneur d'ordre × zone, délai d'annulation et délai de prévenance. Documents de société (Kbis, licence, URSSAF, assurance) et permis des chauffeurs, vérifiés par la DRH ou l'administrateur. Comptes d'accès. Suivi : taux de tournées pourvues au verrouillage, annulations, hausses refusées, offres acceptées. |
+| Éligibilité | Une offre n'est envoyée qu'aux sous-traitants actifs, habilités, dont la licence, l'URSSAF et l'assurance sont vérifiées et valides à la date de la tournée. Un sous-traitant écarté pour un document expiré déclenche une alerte à la DRH et à l'administrateur. |
+| Offre « premier qui accepte » | Le dispatcher choisit le donneur d'ordre, la date, la tournée, l'heure de prise en charge, les colis, le prix et le délai. L'offre est envoyée par e-mail avec un lien sécurisé ; le SMS et la notification sont mis en file. Les sous-traitants préférés la reçoivent d'abord, les autres après 30 min (paramètre). L'attribution se fait par une mise à jour conditionnelle atomique : le premier « J'accepte » enregistré gagne, les suivants voient « Tournée déjà attribuée ». Le gagnant reçoit une confirmation et les autres sont prévenus que l'offre est close. En l'absence de réponse, le dispatcher et le manager sont alertés ; ils peuvent relancer à un autre prix ou annuler. Toute la traçabilité est conservée (destinataires, envois, refus, heure d'acceptation, prix proposé et final). |
+| Lignes de prévision des sous-traitants | Un bloc par sous-traitant dans le planning, avec « confié / pourvu » coloré par jour puis une ligne par chauffeur en lecture seule. Le contrôle du permis apparaît sur ces lignes. L'écart de la ligne Prévisions est global (interne + sous-traité). |
+| Répartition et révisions | Le dispatcher fixe le nombre de tournées confiées par jour. Une hausse doit être acceptée par le sous-traitant dans un délai (2 h par défaut) ; en cas de refus ou sans réponse, elle est proposée aux autres sous-traitants. Une baisse est notifiée immédiatement, avec un motif obligatoire sous le délai de prévenance. Chaque révision est historisée avec la réponse du sous-traitant. |
+| Plafond de sous-traitance | Calculé sur la semaine, par entrepôt, tous cycles confondus, à partir de la dernière version des prévisions. Les offres en cours comptent. Une ligne « Part sous-traitance » est verte, orange (dès 90 % du plafond) ou rouge, et indique les tournées encore confiables. Tout dépassement est refusé. Après une baisse des prévisions, la ligne passe au rouge et la publication est bloquée. |
+| Priorité aux salariés (§ 6.7) | Avant de confier ou de proposer une tournée, l'application cherche les chauffeurs du site sous leur volume qui pourraient la prendre sans enfreindre une règle. S'il y en a, un motif est exigé et visible du manager. |
+| Espace sous-traitant | Accès limité à sa session, sans aucun accès aux salariés ni au planning interne. Il y voit ses lignes « confiées / pourvues » et affecte ses chauffeurs (seulement ceux dont le permis est vérifié). Il confirme ou refuse les hausses, annule une tournée dans son délai (l'annulation est enregistrée et l'offre relancée automatiquement), répond aux offres, gère ses chauffeurs et dépose ses documents. |
+| Verrouillage | Le planning du sous-traitant est verrouillé 24 h avant la semaine, soit le samedi à 0 h (paramètre). Le sous-traitant reçoit des rappels 48 h et 6 h avant s'il reste des tournées sans chauffeur. Au verrouillage, le dispatcher et le manager sont alertés. Après verrouillage, il ne reste que les demandes de modification, appliquées ou refusées par le dispatcher. Une tournée confiée après le verrouillage reste modifiable jusqu'à sa validation. |
+
+### Reste à faire
+
+- **Espace sous-traitant (lot 7)** : offres d'emploi et candidatures avec page publique, activité du jour en temps réel
+  (statuts de tournée issus du pointage, lot 3), note et classement des sous-traitants (il faut les réclamations et
+  incidents du lot 5). Le classement servira ensuite d'ordre de priorité pour les offres.
+- **§ 6.7** : demandes d'affectation à un autre site et propositions de créneaux dans « Heures à compléter ».
+- **Bouton « Combler l'écart »** : il dépend de la génération automatique (lot 6). Aujourd'hui, le dispatcher passe par
+  « Proposer aux sous-traitants » ou « Confier à un sous-traitant » depuis la case Prévisions.
+- **Envoi réel des SMS et des notifications mobiles** : ils sont mis en file dans `alertes_envoyees`. Il reste à brancher
+  un prestataire SMS et l'application mobile.
+- Alerte au manager à l'approche du délai de publication, et fiabilité des prévisions (elle demande le pointage du lot 3).
 
 ### Interface pour le planning et le pointage
 
@@ -134,5 +156,13 @@ comme dans le scénario de recette « un seul jour de repos → case rouge ».
   12 semaines et 44 h, des valeurs à fixer avec le conseil.
 - **Temps de conduite** : le planning ne connaît que la durée des tournées, pas le temps de conduite réel. Les règles de
   conduite ne donnent donc que des avertissements, conformément au CDC. Le contrôle réel passe par le chronotachygraphe.
+- **Sous-traitance** (point complémentaire du § 17) : le transporteur confie des tournées à la société sous-traitante et
+  ne planifie pas ses chauffeurs ; seul le permis est contrôlé sur leurs lignes. Cette organisation est à faire valider
+  pour écarter le risque de prêt de main-d'œuvre illicite.
+- **Lien public des offres** : `WINFLEET_URL` doit contenir l'adresse publique de l'interface pour que les liens des
+  e-mails fonctionnent.
+- **Profils de droits** : les nouveaux droits (profil sous-traitant, droit « sous-traitance » des dispatchers et managers)
+  ne sont ajoutés qu'à une base neuve (`npm run seed`). Sur une base existante, l'administrateur les ajoute dans
+  *Utilisateurs et droits*.
 - **Récépissé** : traité comme un document de séjour à part entière. Un récépissé vérifié et en cours de validité autorise
   le salarié.

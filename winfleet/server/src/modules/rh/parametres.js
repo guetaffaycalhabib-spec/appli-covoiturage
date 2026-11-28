@@ -59,6 +59,14 @@ export const PARAMETRES_DEFAUT = {
   publication_heure: '18:00',
   // § 6.2 – ordre de retrait proposé en cas de baisse des prévisions
   ordre_retrait: ['au_dela_contrat', 'MISSION', 'CDD'],
+
+  // § 6.2 et 6.6 – sous-traitance
+  offre_delai_reponse_min: 120,
+  offre_vague_preferes_min: 30,
+  st_delai_reponse_hausse_min: 120,
+  st_verrouillage_h_avant: 24,
+  st_rappels_h_avant_verrouillage: [48, 6],
+  st_seuil_orange_pct_plafond: 90,
 };
 
 export function lireParametres(db) {

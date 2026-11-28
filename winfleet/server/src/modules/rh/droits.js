@@ -19,6 +19,7 @@ export const FONCTIONS = {
   voir_classement: 'Voir le classement des chauffeurs',
   exporter_paie: 'Exporter la paie',
   parametrer: 'Paramétrer règles, seuils et droits',
+  sous_traitance: 'Gérer les sous-traitants et leur confier des tournées',
 };
 
 export const PROFILS_DEFAUT = {
@@ -35,7 +36,7 @@ export const PROFILS_DEFAUT = {
     nom: 'Dispatcher',
     droits: {
       ...COMMUN, voir_salaries: L('site'), preparer_planning: E('site'), debloquer_tournee: E('site'),
-      declarer_incident: E('site'), voir_classement: L('site'),
+      declarer_incident: E('site'), voir_classement: L('site'), sous_traitance: E('site'),
     },
   },
   manager: {
@@ -43,7 +44,7 @@ export const PROFILS_DEFAUT = {
     droits: {
       ...COMMUN, voir_salaries: L('site'), preparer_planning: E('site'), publier_planning: E('site'),
       debloquer_tournee: E('site'), valider_absence: E('site'), dossiers: L('site'),
-      declarer_incident: E('site'), voir_classement: L('site'),
+      declarer_incident: E('site'), voir_classement: L('site'), sous_traitance: E('site'),
     },
   },
   drh: {
@@ -51,8 +52,11 @@ export const PROFILS_DEFAUT = {
     droits: {
       ...COMMUN, voir_salaries: L('tous'), valider_absence: E('tous'), dossiers: E('tous'),
       voir_classement: L('tous'), exporter_paie: E('tous'), voir_nir: L('tous'), documents_identite: E('tous'),
+      sous_traitance: L('tous'),
     },
   },
+  // Accès externe (§ 2) : limité à sa propre session, sans aucun droit sur les salariés
+  sous_traitant: { nom: 'Sous-traitant', droits: { espace_sous_traitant: E('soi') } },
   admin: {
     nom: 'Administrateur',
     droits: Object.fromEntries([...Object.keys(FONCTIONS), 'documents_identite'].map((f) => [f, E('tous')])),

@@ -10,6 +10,7 @@ import { creerMailer } from './core/mailer.js';
 import { routesAdmin } from './modules/rh/admin.js';
 import { routesRh } from './modules/rh/routes.js';
 import { routesPlanning } from './modules/planning/routes.js';
+import { routesEspaceSousTraitant, routesOffresPubliques, routesSousTraitance } from './modules/sous_traitance/routes.js';
 
 export function createApp({ db = openDb(), mailer = creerMailer(), stockage = creerStockage() } = {}) {
   const app = express();
@@ -33,10 +34,20 @@ export function createApp({ db = openDb(), mailer = creerMailer(), stockage = cr
     res.send(stockage.lire(f));
   });
 
+  // Réponse des sous-traitants aux offres par lien sécurisé (sans connexion)
+  app.use('/api/offres', routesOffresPubliques(db, { mailer }));
+
   const auth = authentifier(db);
-  app.use('/api/rh', auth, routesRh(db, { mailer, stockage }));
-  app.use('/api/admin', auth, routesAdmin(db, { mailer }));
-  app.use('/api/planning', auth, routesPlanning(db, { mailer }));
+  // Un compte sous-traitant n'a accès qu'à son espace (§ 2 : aucun accès aux salariés ni au planning interne)
+  const interne = (req, _res, next) => {
+    if (req.user.profil_code === 'sous_traitant') throw new HttpError(403, 'Espace réservé au personnel du transporteur');
+    next();
+  };
+  app.use('/api/rh', auth, interne, routesRh(db, { mailer, stockage }));
+  app.use('/api/admin', auth, interne, routesAdmin(db, { mailer }));
+  app.use('/api/planning', auth, interne, routesPlanning(db, { mailer }));
+  app.use('/api/sous-traitance', auth, interne, routesSousTraitance(db, { mailer, stockage }));
+  app.use('/api/st', auth, routesEspaceSousTraitant(db, { mailer, stockage }));
   // Les autres modules WinFleet (flotte, exploitation, facturation…) se brancheront ici.
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Route inconnue' }));

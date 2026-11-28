@@ -37,8 +37,8 @@ export const post = (p, b) => api('POST', p, b ?? {});
 export const put = (p, b) => api('PUT', p, b);
 export const del = (p) => api('DELETE', p);
 
-export function envoyerFichier(file) {
-  return api('POST', '/api/rh/fichiers', file, {
+export function envoyerFichier(file, chemin = '/api/rh/fichiers') {
+  return api('POST', chemin, file, {
     brut: true, headers: { 'content-type': file.type || 'application/octet-stream', 'x-nom-fichier': encodeURIComponent(file.name) },
   });
 }

@@ -36,6 +36,7 @@ export function chargerUtilisateur(db, id) {
     profil_code: u.profil_code,
     profil_nom: profil?.nom,
     salarie_id: u.salarie_id,
+    sous_traitant_id: u.sous_traitant_id ?? null,
     droits: JSON.parse(profil?.droits || '{}'),
     droits_specifiques: JSON.parse(u.droits_specifiques || '{}'),
     sites,

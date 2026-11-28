@@ -7,6 +7,7 @@ import { HttpError, inserer, nettoyer } from '../../core/http.js';
 import { journaliser } from '../../core/journal.js';
 import { addDays, debutSemaine, today } from '../../lib/dates.js';
 import { dureeContrat, dureeTravail } from './regles.js';
+import { enrichirVue } from '../sous_traitance/routes.js';
 import { chargerContrats } from '../rh/depot.js';
 import { contratActif } from '../rh/conformite.js';
 import { peut } from '../rh/droits.js';
@@ -98,7 +99,8 @@ export function routesPlanning(db, { mailer }) {
       && !surSite(req.user, 'voir_salaries', siteId, 'lecture')) {
       throw new HttpError(403, "Vous n'avez pas accès au planning de ce site");
     }
-    res.json(vueSemaine(db, req.user, siteId, req.query.debut || today(), { cycleId: req.query.cycle_id, donneurId: req.query.donneur_ordre_id }));
+    res.json(enrichirVue(db, vueSemaine(db, req.user, siteId, req.query.debut || today(), { cycleId: req.query.cycle_id, donneurId: req.query.donneur_ordre_id }),
+      { donneurId: req.query.donneur_ordre_id }));
   });
 
   const semaineOu404 = (id) => {
@@ -124,7 +126,7 @@ export function routesPlanning(db, { mailer }) {
         texte: `Le planning de ${site} pour la semaine du ${fmtD(s.debut)} a été soumis par ${req.user.email}. Il attend votre validation.`,
       });
     }
-    res.json(vueSemaine(db, req.user, s.site_id, s.debut));
+    res.json(enrichirVue(db, vueSemaine(db, req.user, s.site_id, s.debut)));
   });
 
   r.post('/semaines/:id/renvoyer', (req, res) => {
@@ -135,16 +137,16 @@ export function routesPlanning(db, { mailer }) {
     if (s.statut !== 'soumis') throw new HttpError(409, "Seul un planning soumis peut être renvoyé");
     db.prepare("UPDATE semaines SET statut = 'renvoye', commentaire = ? WHERE id = ?").run(commentaire, s.id);
     historiser(s, 'renvoi', req.user, commentaire);
-    res.json(vueSemaine(db, req.user, s.site_id, s.debut));
+    res.json(enrichirVue(db, vueSemaine(db, req.user, s.site_id, s.debut)));
   });
 
   r.post('/semaines/:id/publier', async (req, res) => {
     const s = semaineOu404(req.params.id);
     if (!surSite(req.user, 'publier_planning', s.site_id)) throw new HttpError(403, 'Seul un manager peut valider et publier le planning');
     if (s.statut === 'publie') throw new HttpError(409, 'Planning déjà publié');
-    const vue = vueSemaine(db, req.user, s.site_id, s.debut);
+    const vue = enrichirVue(db, vueSemaine(db, req.user, s.site_id, s.debut));
     if (vue.resume.bloquants > 0) {
-      throw new HttpError(409, `Publication impossible : ${vue.resume.bloquants} erreur(s) bloquante(s) à corriger`);
+      throw new HttpError(409, `Publication impossible : ${vue.resume.bloquants} erreur(s) bloquante(s) à corriger${vue.resume.plafonds_depasses.length ? ` (${vue.resume.plafonds_depasses.join(' ; ')})` : ''}`);
     }
     if (vue.resume.sous_volume.length && !req.body?.confirme_sous_volume) {
       throw Object.assign(new HttpError(409, `${vue.resume.sous_volume.length} salarié(s) sous leur durée contractuelle : confirmez avant de publier`),
@@ -176,7 +178,7 @@ export function routesPlanning(db, { mailer }) {
         texte: `Bonjour ${sal?.prenom},\n\n${lignes.length ? lignes.join('\n') : 'Aucun créneau sur ce site cette semaine.'}\n\nMerci de confirmer la lecture dans l'application.`,
       });
     }
-    res.json({ ...vueSemaine(db, req.user, s.site_id, s.debut), notifies: concernes.length });
+    res.json({ ...enrichirVue(db, vueSemaine(db, req.user, s.site_id, s.debut)), notifies: concernes.length });
   });
 
   r.get('/semaines/:id/lectures', (req, res) => {

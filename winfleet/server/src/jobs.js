@@ -2,6 +2,7 @@
 import { today } from './lib/dates.js';
 import { envoyerAlertes, recalculerStatuts } from './modules/rh/echeances.js';
 import { lireParametres } from './modules/rh/parametres.js';
+import { tacheSousTraitance } from './modules/sous_traitance/service.js';
 
 export function demarrerTaches(db, mailer) {
   const executer = async (nom, fn) => {
@@ -26,6 +27,9 @@ export function demarrerTaches(db, mailer) {
       });
     }
   };
+  // Offres, confirmations, rappels et verrouillage des sous-traitants : toutes les minutes
+  const st = () => tacheSousTraitance(db, mailer).catch((e) => console.error('[tâche] sous-traitance', e));
   tick();
-  return setInterval(tick, 60_000);
+  st();
+  return setInterval(() => { tick(); st(); }, 60_000);
 }

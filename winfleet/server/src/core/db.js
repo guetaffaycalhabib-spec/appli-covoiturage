@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PROFILS_DEFAUT } from '../modules/rh/droits.js';
 import { PARAMETRES_DEFAUT } from '../modules/rh/parametres.js';
 import { MODELES_DEFAUT, SCHEMA_PLANNING } from '../modules/planning/schema.js';
+import { SCHEMA_SOUS_TRAITANCE } from '../modules/sous_traitance/schema.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sites (
@@ -211,6 +212,7 @@ export function openDb(file = process.env.WINFLEET_DB || 'winfleet.db') {
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   db.exec(SCHEMA_PLANNING);
+  db.exec(SCHEMA_SOUS_TRAITANCE);
   migrer(db);
   seedReferentiels(db);
   return db;
@@ -220,6 +222,7 @@ export function openDb(file = process.env.WINFLEET_DB || 'winfleet.db') {
 function migrer(db) {
   const colonnes = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
   if (!colonnes('contrats').includes('plafond_mensuel_h')) db.exec('ALTER TABLE contrats ADD COLUMN plafond_mensuel_h REAL');
+  if (!colonnes('utilisateurs').includes('sous_traitant_id')) db.exec('ALTER TABLE utilisateurs ADD COLUMN sous_traitant_id INTEGER REFERENCES sous_traitants(id)');
 }
 
 function seedReferentiels(db) {

@@ -182,14 +182,18 @@ export function previsionsSemaine(db, siteId, debut, cycleId = null) {
       const args = cycleId ? [d.id, siteId, date, Number(cycleId)] : [d.id, siteId, date];
       const p = db.prepare(`SELECT COALESCE(SUM(tournees), 0) t, SUM(colis) c, SUM(initiale) i, COUNT(*) n,
         GROUP_CONCAT(id) ids FROM previsions WHERE donneur_ordre_id = ? AND site_id = ? AND date = ?${filtre}`).get(...args);
-      const affectees = db.prepare(`SELECT COUNT(*) n FROM creneaux WHERE type = 'tournee' AND donneur_ordre_id = ? AND site_id = ? AND date = ?${filtre}`)
+      const internes = db.prepare(`SELECT COUNT(*) n FROM creneaux WHERE type = 'tournee' AND donneur_ordre_id = ? AND site_id = ? AND date = ?${filtre}`)
         .get(...args).n;
+      // L'écart est global : tournées affectées en interne + tournées confiées aux sous-traitants (§ 6.2)
+      const sousTraitees = db.prepare(`SELECT COUNT(*) n FROM st_tournees WHERE statut IN ('confiee', 'a_confirmer') AND donneur_ordre_id = ? AND site_id = ? AND date = ?${filtre}`)
+        .get(...args).n;
+      const affectees = internes + sousTraitees;
       const revisions = p.ids ? db.prepare(`SELECT COUNT(*) n FROM previsions_versions WHERE prevision_id IN (${p.ids}) AND ancienne IS NOT NULL`).get().n : 0;
       const ecart = affectees - p.t;
       const parCycle = Object.fromEntries(db.prepare('SELECT id, cycle_id, tournees, colis FROM previsions WHERE donneur_ordre_id = ? AND site_id = ? AND date = ?')
         .all(d.id, siteId, date).map((x) => [x.cycle_id, x]));
       jours[date] = {
-        prevues: p.n ? p.t : null, initiales: p.n ? p.i : null, colis: p.c, affectees, ecart: p.n ? ecart : null, revisee: revisions > 0,
+        prevues: p.n ? p.t : null, initiales: p.n ? p.i : null, colis: p.c, affectees, internes, sous_traitees: sousTraitees, ecart: p.n ? ecart : null, revisee: revisions > 0,
         couleur: !p.n ? 'neutre' : ecart === 0 ? 'vert' : ecart < 0 ? 'rouge' : 'orange',
         prevision_ids: p.ids ? String(p.ids).split(',').map(Number) : [],
         par_cycle: parCycle,

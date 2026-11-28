@@ -271,3 +271,19 @@ button.creneau:disabled { opacity: 1; cursor: default; }
 .jours-mobile .creneau small { white-space: normal; font-size: 0.82rem; }
 .jour-nom { font-weight: 700; }
 input.petit { width: 6rem; }
+
+/* Sous-traitance */
+.ligne-part td { background: color-mix(in srgb, var(--neutre-fond) 45%, transparent); font-size: 0.8rem; }
+.ligne-part .badge { margin-top: 0.2rem; }
+.part-jour { vertical-align: middle; }
+.bloc-st td { border-top: 3px solid var(--bord); }
+.bloc-st td:first-child { text-transform: none; letter-spacing: 0; font-size: 0.9rem; }
+.ligne-st td { background: color-mix(in srgb, var(--neutre-fond) 30%, transparent); }
+.creneau-st { background: color-mix(in srgb, var(--orange) 12%, var(--surface)); cursor: default; }
+.actions-gauche { justify-content: flex-start; margin: 0.5rem 0; }
+.alerte-ok { background: var(--ok-fond); color: var(--ok); }
+.offre-publique { width: min(480px, 100%); }
+.offre-publique h1 { font-size: 1.3rem; margin: 0; }
+.boutons-offre { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.boutons-offre button { padding: 0.9rem; font-size: 1.05rem; }
+section.alerte-orange { background: var(--orange-fond); }
