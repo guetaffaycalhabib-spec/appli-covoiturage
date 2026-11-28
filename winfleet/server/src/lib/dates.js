@@ -115,3 +115,9 @@ export function addMonths(iso, n) {
   const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
   return toIso(new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last))));
 }
+
+/** Premier jour de la semaine contenant la date ; debut = 0 pour dimanche, 1 pour lundi. */
+export function debutSemaine(iso, debut = 0) {
+  const dow = parseDate(iso).getUTCDay();
+  return addDays(iso, -((dow - debut + 7) % 7));
+}

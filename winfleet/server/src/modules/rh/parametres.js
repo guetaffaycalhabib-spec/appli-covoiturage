@@ -35,6 +35,30 @@ export const PARAMETRES_DEFAUT = {
   // § 14.1 – tâches planifiées (heure locale du serveur)
   heure_envoi_alertes: '06:00',
   heure_recalcul_nuit: '01:00',
+
+  // § 7.1 – règles de temps de travail du planning (points juridiques n° 5 à 9 : valeurs à confirmer)
+  repos_hebdo_jours: 2,
+  repos_hebdo_min_h: 35,
+  repos_quotidien_h: 11,
+  amplitude_max_roulant_h: 12,
+  amplitude_depassement_autorise: false,
+  amplitude_depassement_max_h: 13,
+  temps_service_max_roulant_h: 12,
+  duree_quotidienne_max_sedentaire_h: 10,
+  duree_hebdo_max_h: 48,
+  moyenne_nb_semaines: 12,
+  moyenne_plafond_h: 44,
+  seuil_avertissement_pct: 90,
+  conduite: { continue_h: 4.5, pause_min: 45, jour_h: 9, jour_etendu_h: 10, extensions_semaine: 2, semaine_h: 56, deux_semaines_h: 90 },
+  // Jour de début de la semaine légale pour les plafonds (1 = lundi) ; le planning commence le dimanche (§ 17)
+  debut_semaine_legale: 1,
+  trajet_defaut_min: 30,
+  delai_prevenance_temps_partiel_jours: 7,
+  // § 6.3 – délai de publication : jour (0 = dimanche … 4 = jeudi) et heure de la semaine précédente
+  publication_jour: 4,
+  publication_heure: '18:00',
+  // § 6.2 – ordre de retrait proposé en cas de baisse des prévisions
+  ordre_retrait: ['au_dela_contrat', 'MISSION', 'CDD'],
 };
 
 export function lireParametres(db) {

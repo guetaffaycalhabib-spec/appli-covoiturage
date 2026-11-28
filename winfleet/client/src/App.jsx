@@ -6,6 +6,7 @@ import { Ctx, peut } from './contexte.js';
 import Admin from './pages/Admin.jsx';
 import Connexion from './pages/Connexion.jsx';
 import Echeances from './pages/Echeances.jsx';
+import Planning, { MonPlanning } from './pages/Planning.jsx';
 import FicheSalarie from './pages/FicheSalarie.jsx';
 import Salaries from './pages/Salaries.jsx';
 import TableauDeBord from './pages/TableauDeBord.jsx';
@@ -46,6 +47,7 @@ export default function App() {
   const voitSalaries = peut(user, 'voir_salaries') || peut(user, 'dossiers');
   const admin = peut(user, 'parametrer', 'ecriture');
   const drh = peut(user, 'documents_identite');
+  const planning = peut(user, 'preparer_planning') || peut(user, 'publier_planning') || peut(user, 'voir_salaries');
 
   return (
     <Ctx.Provider value={{ user, refs, rechargerRefs: () => get('/api/rh/referentiels').then(setRefs) }}>
@@ -56,9 +58,12 @@ export default function App() {
           {voitSalaries && <NavLink to="/" end>Tableau de bord</NavLink>}
           {voitSalaries && <NavLink to="/salaries">Salariés</NavLink>}
           {voitSalaries && <NavLink to="/echeances">Échéances</NavLink>}
+          {planning && <NavLink to="/planning">Planning</NavLink>}
+          {user.salarie_id && <NavLink to="/mon-planning">Mon planning</NavLink>}
           {user.salarie_id && <NavLink to={`/salaries/${user.salarie_id}`}>Mon dossier</NavLink>}
           {(admin || drh) && <div className="menu-section">Administration</div>}
           {admin && <NavLink to="/admin/sites">Sites et postes</NavLink>}
+          {admin && <NavLink to="/admin/planning">Donneurs d'ordre et cycles</NavLink>}
           {admin && <NavLink to="/admin/parametres">Règles et paramètres</NavLink>}
           {admin && <NavLink to="/admin/utilisateurs">Utilisateurs et droits</NavLink>}
           {drh && <NavLink to="/admin/alertes">Alertes envoyées</NavLink>}
@@ -71,7 +76,9 @@ export default function App() {
         </nav>
         <main className="contenu">
           <Routes>
-            <Route path="/" element={voitSalaries ? <TableauDeBord /> : <Navigate to={`/salaries/${user.salarie_id}`} />} />
+            <Route path="/" element={voitSalaries ? <TableauDeBord /> : <Navigate to="/mon-planning" />} />
+            <Route path="/planning" element={<Planning />} />
+            <Route path="/mon-planning" element={<MonPlanning />} />
             <Route path="/salaries" element={<Salaries />} />
             <Route path="/salaries/:id" element={<FicheSalarie />} />
             <Route path="/echeances" element={<Echeances />} />

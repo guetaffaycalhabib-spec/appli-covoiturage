@@ -7,6 +7,7 @@ import { creerStockage } from './core/fichiers.js';
 import { inserer } from './core/http.js';
 import { addDays, addMonths, today } from './lib/dates.js';
 import { recalculerStatuts } from './modules/rh/echeances.js';
+import { debutSemaine } from './lib/dates.js';
 
 const fichierDb = process.env.WINFLEET_DB || 'winfleet.db';
 rmSync(fichierDb, { force: true });
@@ -106,6 +107,62 @@ compte('julien.roux@demo.winfleet', 'chef_equipe', chef);
 compte('sonia.petit@demo.winfleet', 'dispatcher', dispatcher);
 compte('paul.martin@demo.winfleet', 'salarie', paul);
 compte('karim.benali@demo.winfleet', 'salarie', karim);
+
+// ------------------------------------------------------------ Planning (lot 2)
+db.prepare('INSERT INTO salaries_sites VALUES (?, ?)').run(dispatcher, venissieux);
+db.prepare('INSERT INTO salaries_sites VALUES (?, ?)').run(lucas, lyon);
+const colisExpress = inserer(db, 'donneurs_ordre', { nom: 'Colis Express', taux_max_sous_traitance: 15 });
+const fretRapide = inserer(db, 'donneurs_ordre', { nom: 'Fret Rapide', taux_max_sous_traitance: 10 });
+const eLyon = inserer(db, 'entrepots', { donneur_ordre_id: colisExpress, site_id: lyon });
+const eVen = inserer(db, 'entrepots', { donneur_ordre_id: fretRapide, site_id: venissieux });
+const c1 = inserer(db, 'cycles', { entrepot_id: eLyon, nom: 'Cycle 1', heure_debut: '06:00', heure_fin: '13:00', ordre: 1 });
+const c2 = inserer(db, 'cycles', { entrepot_id: eLyon, nom: 'Cycle 2', heure_debut: '13:00', heure_fin: '19:00', ordre: 2 });
+const cv = inserer(db, 'cycles', { entrepot_id: eVen, nom: 'Après-midi', heure_debut: '13:30', heure_fin: '18:00', ordre: 1 });
+db.prepare('INSERT INTO trajets_sites VALUES (?, ?, ?)').run(lyon, venissieux, 30);
+
+const S0 = debutSemaine(J, 0); // semaine en cours (publiée)
+const S1 = addDays(S0, 7); // semaine suivante (en préparation)
+for (const S of [S0, S1]) {
+  for (let i = 1; i <= 5; i++) {
+    inserer(db, 'previsions', { donneur_ordre_id: colisExpress, site_id: lyon, cycle_id: c1, date: addDays(S, i), tournees: 2, colis: 260, initiale: 2 });
+    inserer(db, 'previsions', { donneur_ordre_id: colisExpress, site_id: lyon, cycle_id: c2, date: addDays(S, i), tournees: 1, colis: 120, initiale: 1 });
+    inserer(db, 'previsions', { donneur_ordre_id: fretRapide, site_id: venissieux, cycle_id: cv, date: addDays(S, i), tournees: 1, colis: 90, initiale: 1 });
+  }
+}
+// Révision à la hausse en cours de semaine (mercredi prochain, cycle 1 : 2 → 3)
+const rev = db.prepare('SELECT id FROM previsions WHERE site_id = ? AND cycle_id = ? AND date = ?').get(lyon, c1, addDays(S1, 3)).id;
+db.prepare('UPDATE previsions SET tournees = 3 WHERE id = ?').run(rev);
+db.prepare('INSERT INTO previsions_versions (prevision_id, ancienne, nouvelle, source, utilisateur_id) VALUES (?, NULL, 2, ?, 5)').run(rev, 'Import du lundi');
+db.prepare('INSERT INTO previsions_versions (prevision_id, ancienne, nouvelle, source, utilisateur_id) VALUES (?, 2, 3, ?, 5)').run(rev, 'Appel du donneur d\'ordre');
+
+const cr = (salarie_id, date, heure_debut, heure_fin, o = {}) => inserer(db, 'creneaux', {
+  salarie_id, date, heure_debut, heure_fin, type: 'tournee', site_id: lyon, donneur_ordre_id: colisExpress, cycle_id: c1, pause_min: 45, cree_par: 5, ...o,
+});
+for (const S of [S0, S1]) {
+  for (let i = 1; i <= 5; i++) {
+    const d = addDays(S, i);
+    cr(paul, d, '06:00', '13:00', { tournee: `CE-1${i}`, vehicule: 'GH-123-AB' });
+    if (i <= 4) cr(karim, d, '06:00', '10:30', { tournee: `CE-2${i}`, pause_min: 0, vehicule: 'GH-456-CD' });
+    cr(karim, d, '13:30', '17:30', { site_id: venissieux, donneur_ordre_id: fretRapide, cycle_id: cv, pause_min: 0, tournee: `FR-${i}` });
+    if (i !== 3) cr(lucas, d, '13:00', '19:00', { cycle_id: c2, tournee: `CE-3${i}`, pause_min: 45 });
+    if (i % 2) cr(yasmine, d, '08:00', '12:00', { type: 'poste', donneur_ordre_id: null, cycle_id: null, pause_min: 0, poste_libelle: 'Quai' });
+    cr(emma, d, '05:00', '12:00', { type: 'poste', donneur_ordre_id: null, cycle_id: null, pause_min: 30, poste_libelle: 'Quai' });
+    cr(manager, d, '08:00', '16:00', { type: 'poste', donneur_ordre_id: null, cycle_id: null, pause_min: 60, poste_libelle: 'Bureau' });
+    cr(chef, d, '09:00', '17:00', { type: 'poste', donneur_ordre_id: null, cycle_id: null, pause_min: 60, poste_libelle: 'Bureau' });
+    cr(dispatcher, d, '05:30', '13:00', { type: 'poste', donneur_ordre_id: null, cycle_id: null, pause_min: 30, poste_libelle: 'Exploitation' });
+  }
+}
+// Semaine prochaine : Paul est aussi planifié le samedi → un seul jour de repos (case rouge à corriger)
+cr(paul, addDays(S1, 6), '06:00', '10:00', { tournee: 'CE-16', pause_min: 0 });
+
+// Semaine en cours publiée pour chaque site
+for (const site of [lyon, venissieux]) {
+  const sem = inserer(db, 'semaines', { site_id: site, debut: S0, statut: 'publie', version: 1 });
+  const contenu = db.prepare('SELECT * FROM creneaux WHERE site_id = ? AND date BETWEEN ? AND ?').all(site, S0, addDays(S0, 6));
+  db.prepare('INSERT INTO publications (semaine_id, version, contenu, publie_par) VALUES (?, 1, ?, 3)').run(sem, JSON.stringify(contenu));
+  db.prepare("INSERT INTO semaines_historique (semaine_id, action, utilisateur_id) VALUES (?, 'publication', 3)").run(sem);
+}
+inserer(db, 'semaines', { site_id: lyon, debut: S1, statut: 'brouillon' });
 
 await recalculerStatuts(db, null, J);
 console.log(`Base de démonstration créée (${fichierDb}).`);

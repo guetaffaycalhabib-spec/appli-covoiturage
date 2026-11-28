@@ -56,6 +56,7 @@ export function champsContrat(refs) {
     { nom: 'duree_hebdo_h', label: 'Durée hebdomadaire (h)', type: 'number' },
     { nom: 'duree_mensuelle_h', label: 'Durée mensuelle (h)', type: 'number' },
     { nom: 'plafond_heures_compl_h', label: 'Plafond d\'heures complémentaires (h)', type: 'number', visible: (v) => type(v)?.temps_partiel },
+    { nom: 'plafond_mensuel_h', label: 'Plafond mensuel (h)', type: 'number', aide: 'Avertissement à 90 %, blocage à 100 %' },
     { nom: 'd_repartition_jours', label: 'Répartition des jours', visible: a('repartition_jours') },
     { nom: 'd_motif', label: 'Motif du CDD', visible: a('motif') },
     { nom: 'd_salarie_remplace', label: 'Salarié remplacé', visible: a('salarie_remplace') },

@@ -4,6 +4,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { PROFILS_DEFAUT } from '../modules/rh/droits.js';
 import { PARAMETRES_DEFAUT } from '../modules/rh/parametres.js';
+import { MODELES_DEFAUT, SCHEMA_PLANNING } from '../modules/planning/schema.js';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sites (
@@ -209,11 +210,21 @@ export function openDb(file = process.env.WINFLEET_DB || 'winfleet.db') {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  db.exec(SCHEMA_PLANNING);
+  migrer(db);
   seedReferentiels(db);
   return db;
 }
 
+/** Ajout des colonnes apparues après la création d'une base existante. */
+function migrer(db) {
+  const colonnes = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  if (!colonnes('contrats').includes('plafond_mensuel_h')) db.exec('ALTER TABLE contrats ADD COLUMN plafond_mensuel_h REAL');
+}
+
 function seedReferentiels(db) {
+  const m = db.prepare('INSERT OR IGNORE INTO modeles_horaires (nom, type, heure_debut, heure_fin, pause_min, poste_libelle) VALUES (?, ?, ?, ?, ?, ?)');
+  for (const row of MODELES_DEFAUT) m.run(...row);
   const p = db.prepare('INSERT OR IGNORE INTO postes (nom, fait_tournees, pointage_geolocalise, note_classement) VALUES (?, ?, ?, ?)');
   for (const row of POSTES) p.run(...row);
   const t = db.prepare('INSERT OR IGNORE INTO types_contrat (code, nom, temps_partiel, a_date_fin, champs) VALUES (?, ?, ?, ?, ?)');

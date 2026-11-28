@@ -9,6 +9,7 @@ import { journaliser } from './core/journal.js';
 import { creerMailer } from './core/mailer.js';
 import { routesAdmin } from './modules/rh/admin.js';
 import { routesRh } from './modules/rh/routes.js';
+import { routesPlanning } from './modules/planning/routes.js';
 
 export function createApp({ db = openDb(), mailer = creerMailer(), stockage = creerStockage() } = {}) {
   const app = express();
@@ -35,6 +36,7 @@ export function createApp({ db = openDb(), mailer = creerMailer(), stockage = cr
   const auth = authentifier(db);
   app.use('/api/rh', auth, routesRh(db, { mailer, stockage }));
   app.use('/api/admin', auth, routesAdmin(db, { mailer }));
+  app.use('/api/planning', auth, routesPlanning(db, { mailer }));
   // Les autres modules WinFleet (flotte, exploitation, facturation…) se brancheront ici.
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Route inconnue' }));
@@ -46,7 +48,7 @@ export function createApp({ db = openDb(), mailer = creerMailer(), stockage = cr
   }
 
   app.use((err, _req, res, _next) => {
-    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, code: err.code });
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, code: err.code, details: err.details });
     if (/UNIQUE constraint failed: salaries\.matricule/.test(err.message)) return res.status(409).json({ error: 'Ce matricule est déjà utilisé' });
     if (/UNIQUE constraint failed: utilisateurs\.email/.test(err.message)) return res.status(409).json({ error: 'Cet e-mail est déjà utilisé' });
     if (/FOREIGN KEY constraint failed/.test(err.message)) return res.status(400).json({ error: 'Référence inconnue (site, poste, salarié…)' });

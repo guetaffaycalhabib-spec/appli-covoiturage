@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { post, put, qs } from '../api.js';
+import { del, post, put, qs } from '../api.js';
 import { Chargement, D, Erreur, Formulaire, Modal } from '../components/ui.jsx';
 import { useApp } from '../contexte.js';
 import { useApi } from '../hooks.js';
@@ -9,20 +9,22 @@ export default function Admin() {
   const { onglet } = useParams();
   if (onglet === 'sites') return <SitesPostes />;
   if (onglet === 'parametres') return <Parametres />;
+  if (onglet === 'planning') return <AdminPlanning />;
   if (onglet === 'utilisateurs') return <Utilisateurs />;
   if (onglet === 'alertes') return <Alertes />;
   if (onglet === 'journal') return <Journal />;
   return <p>Page introuvable.</p>;
 }
 
-function Liste({ titre, chemin, colonnes, champs, cle = 'id', apres }) {
+function Liste({ titre, chemin, colonnes, champs, cle = 'id', apres, suppression = false }) {
   const { data, erreur, recharger } = useApi(chemin);
   const [modal, setModal] = useState(null);
   if (erreur) return <Erreur erreur={erreur} />;
   if (!data) return <Chargement />;
   const enregistrer = async (v) => {
-    if (modal.ligne) await put(`${chemin}/${modal.ligne[cle]}`, v);
-    else await post(chemin, v);
+    const corps = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, champs.find((c) => c.nom === k)?.type === 'select' && /_id$/.test(k) && x !== '' && x != null ? Number(x) : x]));
+    if (modal.ligne) await put(`${chemin}/${modal.ligne[cle]}`, corps);
+    else await post(chemin, corps);
     setModal(null);
     recharger();
     apres?.();
@@ -39,7 +41,10 @@ function Liste({ titre, chemin, colonnes, champs, cle = 'id', apres }) {
           {data.map((l) => (
             <tr key={l[cle]}>
               {colonnes.map(([k, lib, f]) => <td key={lib}>{f ? f(l[k], l) : l[k] ?? '—'}</td>)}
-              <td><button type="button" className="btn-lien" onClick={() => setModal({ ligne: l })}>Modifier</button></td>
+              <td className="actions-ligne">
+                <button type="button" className="btn-lien" onClick={() => setModal({ ligne: l })}>Modifier</button>
+                {suppression && <button type="button" className="btn-lien danger" onClick={() => window.confirm('Supprimer ?') && del(`${chemin}/${l[cle]}`).then(() => { recharger(); apres?.(); })}>Supprimer</button>}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -331,5 +336,110 @@ function Journal() {
         </Modal>
       )}
     </>
+  );
+}
+
+function AdminPlanning() {
+  const { refs } = useApp();
+  const { data: donneurs, recharger: r1 } = useApi('/api/planning/admin/donneurs_ordre');
+  const { data: entrepots, recharger: r2 } = useApi('/api/planning/admin/entrepots');
+  const { data: trajets, recharger: r3 } = useApi('/api/planning/admin/trajets');
+  const [trajet, setTrajet] = useState({ site_a: '', site_b: '', minutes: 30 });
+  const [err, setErr] = useState(null);
+  if (!donneurs || !entrepots || !trajets) return <Chargement />;
+  const nomSite = (id) => refs.sites.find((s) => s.id === id)?.nom || id;
+  const nomDonneur = (id) => donneurs.find((d) => d.id === id)?.nom || id;
+  const optEntrepots = entrepots.map((e) => [e.id, `${nomDonneur(e.donneur_ordre_id)} — ${nomSite(e.site_id)}`]);
+  return (
+    <>
+      <h1>Donneurs d'ordre, entrepôts et cycles</h1>
+      <Liste
+        titre="Donneurs d'ordre" chemin="/api/planning/admin/donneurs_ordre" apres={r1}
+        colonnes={[['nom', 'Nom'], ['taux_max_sous_traitance', 'Plafond de sous-traitance', (v) => `${v} %`], ['contacts', 'Contacts'], ['actif', 'Actif', oui]]}
+        champs={[
+          { nom: 'nom', label: 'Nom', requis: true }, { nom: 'taux_max_sous_traitance', label: 'Taux maximal de sous-traitance (%)', type: 'number' },
+          { nom: 'contacts', label: 'Contacts', large: true }, { nom: 'actif', label: 'Actif', type: 'checkbox' },
+        ]}
+      />
+      <Liste
+        titre="Entrepôts (donneur d'ordre × site)" chemin="/api/planning/admin/entrepots" apres={r2} suppression
+        colonnes={[['donneur_ordre_id', "Donneur d'ordre", nomDonneur], ['site_id', 'Site', nomSite]]}
+        champs={[
+          { nom: 'donneur_ordre_id', label: "Donneur d'ordre", type: 'select', requis: true, options: donneurs.map((d) => [d.id, d.nom]) },
+          { nom: 'site_id', label: 'Site', type: 'select', requis: true, options: refs.sites.map((s) => [s.id, s.nom]) },
+        ]}
+      />
+      <Liste
+        titre="Cycles" chemin="/api/planning/admin/cycles" suppression
+        colonnes={[['entrepot_id', 'Entrepôt', (v) => optEntrepots.find(([id]) => id === v)?.[1] || v], ['nom', 'Cycle'], ['heure_debut', 'Prise en charge'], ['heure_fin', 'Fin'], ['ordre', 'Ordre']]}
+        champs={[
+          { nom: 'entrepot_id', label: 'Entrepôt', type: 'select', requis: true, options: optEntrepots, large: true },
+          { nom: 'nom', label: 'Nom', requis: true }, { nom: 'heure_debut', label: 'Heure de prise en charge', type: 'time', requis: true },
+          { nom: 'heure_fin', label: 'Heure de fin', type: 'time', requis: true }, { nom: 'ordre', label: "Ordre d'affichage", type: 'number' },
+        ]}
+      />
+      <Liste
+        titre="Modèles d'horaires" chemin="/api/planning/admin/modeles_horaires" suppression
+        colonnes={[['nom', 'Nom'], ['type', 'Type'], ['heure_debut', 'Début'], ['heure_fin', 'Fin'], ['pause_min', 'Pause (min)'], ['poste_libelle', 'Poste']]}
+        champs={[
+          { nom: 'nom', label: 'Nom', requis: true }, { nom: 'type', label: 'Type', type: 'select', options: [['poste', 'Poste fixe'], ['tournee', 'Tournée']] },
+          { nom: 'heure_debut', label: 'Début', type: 'time', requis: true }, { nom: 'heure_fin', label: 'Fin', type: 'time', requis: true },
+          { nom: 'pause_min', label: 'Pause (min)', type: 'number' }, { nom: 'poste_libelle', label: 'Poste occupé' },
+        ]}
+      />
+      <section className="panneau">
+        <h2>Temps de trajet entre sites</h2>
+        <p className="muted">Temps minimal imposé entre deux créneaux le même jour sur deux sites différents (sinon la valeur par défaut des paramètres).</p>
+        <table>
+          <thead><tr><th>Site</th><th>Site</th><th>Minutes</th></tr></thead>
+          <tbody>{trajets.map((t) => <tr key={`${t.site_a}-${t.site_b}`}><td>{nomSite(t.site_a)}</td><td>{nomSite(t.site_b)}</td><td>{t.minutes}</td></tr>)}</tbody>
+        </table>
+        <div className="filtres">
+          {['site_a', 'site_b'].map((k) => (
+            <select key={k} value={trajet[k]} onChange={(e) => setTrajet({ ...trajet, [k]: e.target.value })} aria-label="Site">
+              <option value="">Site…</option>
+              {refs.sites.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
+            </select>
+          ))}
+          <input type="number" min="0" value={trajet.minutes} onChange={(e) => setTrajet({ ...trajet, minutes: e.target.value })} aria-label="Minutes" />
+          <button type="button" onClick={async () => {
+            setErr(null);
+            try { await put('/api/planning/admin/trajets', { site_a: Number(trajet.site_a), site_b: Number(trajet.site_b), minutes: Number(trajet.minutes) }); r3(); } catch (e) { setErr(e); }
+          }}>Enregistrer</button>
+        </div>
+        <Erreur erreur={err} />
+      </section>
+      <ImportPrevisions />
+    </>
+  );
+}
+
+function ImportPrevisions() {
+  const { refs } = useApp();
+  const [site, setSite] = useState('');
+  const [csv, setCsv] = useState('');
+  const [res, setRes] = useState(null);
+  const [err, setErr] = useState(null);
+  return (
+    <section className="panneau">
+      <h2>Importer des prévisions (CSV)</h2>
+      <p className="muted">Une ligne par prévision : <code>date;donneur d'ordre;cycle;tournées;colis</code> (le cycle et les colis sont facultatifs).</p>
+      <div className="filtres">
+        <select value={site} onChange={(e) => setSite(e.target.value)} aria-label="Site">
+          <option value="">Site…</option>
+          {refs.sites.map((s) => <option key={s.id} value={s.id}>{s.nom}</option>)}
+        </select>
+        <input type="file" accept=".csv,text/csv,text/plain" onChange={async (e) => setCsv(await e.target.files[0]?.text() || '')} />
+      </div>
+      <textarea rows={5} className="pleine-largeur" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="2026-12-07;Colis Express;Cycle 1;12;1800" />
+      <div className="actions">
+        <button type="button" disabled={!site || !csv} onClick={async () => {
+          setErr(null);
+          try { setRes(await post('/api/planning/previsions/import', { site_id: Number(site), csv })); } catch (e) { setErr(e); }
+        }}>Importer</button>
+      </div>
+      <Erreur erreur={err} />
+      {res && <p>{res.importees} prévision(s) importée(s).{res.erreurs.length ? ` ${res.erreurs.join(' ')}` : ''}</p>}
+    </section>
   );
 }

@@ -53,6 +53,7 @@ const SCHEMA_CONTRAT = {
   duree_hebdo_h: { type: 'num' },
   duree_mensuelle_h: { type: 'num' },
   plafond_heures_compl_h: { type: 'num' },
+  plafond_mensuel_h: { type: 'num' },
   details: { type: 'json' },
   avenant_de: { type: 'int' },
   fichier_id: { type: 'int' },

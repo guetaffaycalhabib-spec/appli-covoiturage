@@ -214,3 +214,60 @@ tbody tr:last-child td { border-bottom: 0; }
   .contenu { padding: 1rem; }
   .avant-apres { grid-template-columns: 1fr; }
 }
+
+/* Planning */
+.semaine-nav { display: flex; align-items: center; gap: 0.5rem; }
+.semaine-nav button { padding: 0.35rem 0.75rem; }
+.barre-statut { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 0.75rem; }
+.barre-statut .alerte { margin: 0; padding: 0.3rem 0.7rem; }
+.texte-rouge { color: var(--rouge); font-weight: 600; }
+.planning { padding: 0; }
+.grille { min-width: 1080px; table-layout: fixed; }
+.grille th, .grille td { padding: 0.35rem; border-right: 1px solid var(--bord); }
+.grille th:last-child, .grille td:last-child { border-right: 0; }
+.grille .col-nom { width: 210px; }
+.grille thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.grille tr.bloc td { background: var(--neutre-fond); font-weight: 700; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; border-top: 2px solid var(--bord); }
+.grille tr.bloc td.muted { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.case { position: relative; min-height: 3rem; }
+.case-bloquee { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--rouge-fond) 70%, transparent) 6px 12px); }
+.ligne-grisee td { opacity: 0.55; }
+.creneau {
+  display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left;
+  border-radius: 6px; padding: 0.25rem 0.4rem; margin-bottom: 0.25rem; font-size: 0.8rem; line-height: 1.25;
+  border: 1px solid transparent; background: var(--neutre-fond); color: var(--texte);
+}
+.creneau small { color: var(--muted); font-size: 0.72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.creneau-tournee { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.creneau-poste { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); }
+.creneau-ecole, .creneau-repos { background: var(--neutre-fond); font-style: italic; }
+.creneau-autre-site { background: transparent; border: 1px dashed var(--muted); color: var(--muted); cursor: default; opacity: 1; }
+button.creneau:disabled { opacity: 1; cursor: default; }
+.creneau-rouge { border: 2px solid var(--rouge); background: var(--rouge-fond); }
+.creneau-orange { border: 2px solid var(--orange); }
+.ajout { width: 100%; background: none; color: var(--muted); border: 1px dashed var(--bord); padding: 0.1rem; opacity: 0; }
+.case:hover .ajout, .ajout:focus-visible { opacity: 1; }
+.prevision { display: flex; flex-direction: column; width: 100%; text-align: left; font-size: 0.78rem; line-height: 1.3; padding: 0.3rem 0.4rem; color: var(--texte); background: var(--neutre-fond); }
+.prevision strong { font-size: 0.95rem; }
+.prevision-vert { background: var(--ok-fond); color: var(--ok); }
+.prevision-rouge { background: var(--rouge-fond); color: var(--rouge); }
+.prevision-orange { background: var(--orange-fond); color: var(--orange); }
+.prevision-large { flex-direction: row; gap: 0.5rem; border-radius: 8px; font-size: 0.95rem; padding: 0.6rem 0.8rem; }
+.mini-alerte { font-size: 0.75rem; margin-top: 0.2rem; line-height: 1.25; }
+.mini-bloquant { color: var(--rouge); font-weight: 600; }
+.mini-avertissement { color: var(--orange); }
+.mini-information { color: var(--muted); }
+.synthese { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 1rem; }
+.liste-anomalies { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; font-size: 0.9rem; }
+.btn-secondaire.danger { color: var(--rouge); margin-right: auto; }
+.pleine-largeur { width: 100%; margin-bottom: 0.5rem; }
+
+/* Mon planning (affichage téléphone) */
+.mon-planning { max-width: 640px; }
+.jours-mobile { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.jours-mobile li { display: grid; grid-template-columns: 90px 1fr; gap: 0.5rem; align-items: start; padding: 0.5rem 0; border-bottom: 1px solid var(--bord); }
+.jours-mobile li:last-child { border-bottom: 0; }
+.jours-mobile .creneau { font-size: 0.95rem; padding: 0.5rem 0.7rem; }
+.jours-mobile .creneau small { white-space: normal; font-size: 0.82rem; }
+.jour-nom { font-weight: 700; }
+input.petit { width: 6rem; }
